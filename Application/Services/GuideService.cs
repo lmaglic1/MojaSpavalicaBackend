@@ -119,6 +119,16 @@ public class GuideService
         return new GuideFileInfoDto(guideFile.Id, guideFile.FileName, guideFile.SizeBytes, guideFile.Sha256, guideFile.UploadedAt);
     }
 
+    // Isti fajl koji dobija kupac: najnoviji upload.
+    public async Task<DownloadFile> GetActiveFileAsync(Guid guideId)
+        => await _db.GuideFiles
+            .AsNoTracking()
+            .Where(f => f.GuideId == guideId)
+            .OrderByDescending(f => f.UploadedAt)
+            .Select(f => new DownloadFile(f.FileName, f.ContentType, f.Content))
+            .FirstOrDefaultAsync()
+            ?? throw new NotFoundException("Vodič nema postavljen PDF.");
+
     // Projekcija nikad ne učitava sam PDF (Content), samo metapodatke.
     private static IQueryable<AdminGuideDto> ProjectToAdminDto(IQueryable<Guide> query)
         => query.Select(g => new AdminGuideDto(
