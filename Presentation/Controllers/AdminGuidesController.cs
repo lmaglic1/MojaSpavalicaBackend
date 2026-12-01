@@ -38,6 +38,15 @@ public class AdminGuidesController : ControllerBase
         return NoContent();
     }
 
+    [HttpGet("{id:guid}/file")]
+    public async Task<IActionResult> DownloadFile(Guid id)
+    {
+        var file = await _guides.GetActiveFileAsync(id);
+
+        Response.Headers.CacheControl = "no-store";
+        return File(file.Content, file.ContentType, file.FileName);
+    }
+
     // multipart/form-data, polje "file". Tačan limit je Shop:MaxPdfSizeMb.
     [HttpPost("{id:guid}/file")]
     [RequestSizeLimit(MaxUploadBytes)]
