@@ -99,6 +99,9 @@ namespace MojaSpavalica.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsPopular")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("PriceMinor")
                         .HasColumnType("integer");
 
