@@ -99,6 +99,9 @@ namespace MojaSpavalica.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsPopular")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("PriceMinor")
                         .HasColumnType("integer");
 
@@ -171,6 +174,9 @@ namespace MojaSpavalica.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AdminNotificationPending")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("AmountMinor")
                         .HasColumnType("integer");
 
@@ -214,6 +220,10 @@ namespace MojaSpavalica.Migrations
 
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PendingDownloadToken")
+                        .HasMaxLength(43)
+                        .HasColumnType("character varying(43)");
 
                     b.Property<string>("Status")
                         .IsRequired()

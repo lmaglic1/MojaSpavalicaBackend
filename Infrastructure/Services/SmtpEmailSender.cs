@@ -11,17 +11,22 @@ public class SmtpEmailSender : IEmailSender
 {
     private readonly SmtpSettings _settings;
     private readonly ILogger<SmtpEmailSender> _logger;
+    private readonly IWebHostEnvironment _environment;
 
-    public SmtpEmailSender(IOptions<SmtpSettings> settings, ILogger<SmtpEmailSender> logger)
+    public SmtpEmailSender(IOptions<SmtpSettings> settings, ILogger<SmtpEmailSender> logger, IWebHostEnvironment environment)
     {
         _settings = settings.Value;
         _logger = logger;
+        _environment = environment;
     }
 
     public async Task SendAsync(string toEmail, string subject, string htmlBody, string? replyTo = null)
     {
         if (string.IsNullOrWhiteSpace(_settings.Host))
         {
+            if (!_environment.IsDevelopment())
+                throw new ServiceUnavailableException("Slanje emaila trenutno nije moguće. Pokušajte ponovo kasnije.");
+
             // Lokalni razvoj bez SMTP-a: mail se samo ispiše u log.
             _logger.LogWarning("SMTP nije podešen. Mail za {To} | {Subject}\n{Body}", toEmail, subject, htmlBody);
             return;
@@ -40,13 +45,18 @@ public class SmtpEmailSender : IEmailSender
         try
         {
             using var client = new SmtpClient();
-            await client.ConnectAsync(_settings.Host, _settings.Port, SecureSocketOptions.Auto);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var security = _settings.Port == 465
+                ? SecureSocketOptions.SslOnConnect
+                : string.IsNullOrWhiteSpace(_settings.Username)
+                    ? SecureSocketOptions.StartTlsWhenAvailable
+                    : SecureSocketOptions.StartTls;
+            await client.ConnectAsync(_settings.Host, _settings.Port, security, timeout.Token);
 
             if (!string.IsNullOrWhiteSpace(_settings.Username))
-                await client.AuthenticateAsync(_settings.Username, _settings.Password);
+                await client.AuthenticateAsync(_settings.Username, _settings.Password, timeout.Token);
 
-            await client.SendAsync(message);
-            await client.DisconnectAsync(true);
+            await client.SendAsync(message, timeout.Token);
         }
         catch (Exception ex)
         {

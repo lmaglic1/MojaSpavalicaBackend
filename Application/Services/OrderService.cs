@@ -127,33 +127,47 @@ public class OrderService
 
     // Korak 2 kupovine: plaćanje potvrđeno. Ovo će pozivati Monri callback.
     // Prihvata i Expired, jer uplata može stići nakon isteka sata.
-    // Idempotentno: ako je narudžba već plaćena, ne radi ništa.
     public async Task MarkOrderAsPaidAsync(string orderNumber)
     {
-        var order = await _db.Orders
-            .Include(o => o.Customer)
-            .SingleOrDefaultAsync(o => o.OrderNumber == orderNumber)
-            ?? throw new NotFoundException("Narudžba nije pronađena.");
-
-        if (order.Status == OrderStatus.Paid)
-            return;
-
-        if (order.Status == OrderStatus.Refunded)
-            throw new BadRequestException("Narudžba je refundirana.");
-
         var now = DateTime.UtcNow;
         var token = GenerateDownloadToken();
+        var hash = HashToken(token);
+        var expiresAt = now.AddDays(_shop.DownloadLinkValidDays);
+        var notifyAdmin = !string.IsNullOrWhiteSpace(_shop.AdminNotificationEmail);
 
-        order.Status = OrderStatus.Paid;
-        order.PaidAt = now;
-        order.DownloadTokenHash = HashToken(token);
-        order.DownloadExpiresAt = now.AddDays(_shop.DownloadLinkValidDays);
-        order.MaxDownloads = _shop.MaxDownloads;
-        order.DownloadCount = 0;
+        var updated = await _db.Orders
+            .Where(o => o.OrderNumber == orderNumber
+                && (o.Status == OrderStatus.Pending || o.Status == OrderStatus.Expired))
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(o => o.Status, OrderStatus.Paid)
+                .SetProperty(o => o.PaidAt, now)
+                .SetProperty(o => o.DownloadTokenHash, hash)
+                .SetProperty(o => o.PendingDownloadToken, token)
+                .SetProperty(o => o.DownloadExpiresAt, expiresAt)
+                .SetProperty(o => o.MaxDownloads, _shop.MaxDownloads)
+                .SetProperty(o => o.DownloadCount, 0)
+                .SetProperty(o => o.AdminNotificationPending, notifyAdmin));
 
-        await _db.SaveChangesAsync();
+        if (updated == 0 && (await GetOrderStatusAsync(orderNumber)).Status == OrderStatus.Refunded)
+            throw new BadRequestException("Narudžba je refundirana.");
 
-        await SendPurchaseEmailsAsync(order, token);
+        await SendPendingPurchaseEmailsAsync(orderNumber);
+    }
+
+    public async Task RetryPurchaseEmailsAsync(CancellationToken cancellationToken)
+    {
+        var orderNumbers = await _db.Orders
+            .Where(o => o.Status == OrderStatus.Paid
+                && (o.PendingDownloadToken != null || o.AdminNotificationPending))
+            .OrderBy(o => o.PaidAt)
+            .Select(o => o.OrderNumber)
+            .ToListAsync(cancellationToken);
+
+        foreach (var orderNumber in orderNumbers)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await SendPendingPurchaseEmailsAsync(orderNumber);
+        }
     }
 
     // Pending narudžbe starije od PendingOrderExpiryMinutes postaju Expired.
@@ -174,31 +188,48 @@ public class OrderService
         return $"MS-{now:yyMMdd}-{suffix}";
     }
 
-    // Plaćanje je već zabilježeno, pa greška u slanju maila ne smije oboriti zahtjev.
-    private async Task SendPurchaseEmailsAsync(Order order, string token)
+    private async Task SendPendingPurchaseEmailsAsync(string orderNumber)
     {
-        var downloadUrl = $"{_shop.DownloadLinkBaseUrl.TrimEnd('/')}/{token}";
+        // Zaključavanje reda sprečava paralelno slanje poruka za istu narudžbu.
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var orders = await _db.Orders
+            .FromSqlInterpolated($"""
+                SELECT * FROM "Orders"
+                WHERE "OrderNumber" = {orderNumber}
+                  AND "Status" = 'Paid'
+                  AND ("PendingDownloadToken" IS NOT NULL OR "AdminNotificationPending")
+                FOR UPDATE
+                """)
+            .ToListAsync();
+        var order = orders.SingleOrDefault();
+        if (order is null)
+            return;
 
-        try
+        await _db.Entry(order).Reference(o => o.Customer).LoadAsync();
+
+        if (order.PendingDownloadToken is { } token)
         {
+            var expiresAt = order.DownloadExpiresAt!.Value;
+            if (expiresAt <= DateTime.UtcNow)
+                expiresAt = DateTime.UtcNow.AddDays(_shop.DownloadLinkValidDays);
+
+            var downloadUrl = $"{_shop.DownloadLinkBaseUrl.TrimEnd('/')}/{token}";
             var (subject, body) = EmailTemplates.DownloadLink(
                 order.Customer.FullName,
                 order.GuideTitleSnapshot,
                 order.OrderNumber,
                 downloadUrl,
-                order.DownloadExpiresAt!.Value,
+                expiresAt,
                 order.MaxDownloads);
-            await _email.SendAsync(order.Customer.Email, subject, body);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Kupcu nije poslan link za narudžbu {OrderNumber}.", order.OrderNumber);
+
+            if (await TrySendPurchaseEmailAsync(order, order.Customer.Email, subject, body))
+            {
+                order.DownloadExpiresAt = expiresAt;
+                order.PendingDownloadToken = null;
+            }
         }
 
-        if (string.IsNullOrWhiteSpace(_shop.AdminNotificationEmail))
-            return;
-
-        try
+        if (order.AdminNotificationPending && !string.IsNullOrWhiteSpace(_shop.AdminNotificationEmail))
         {
             var (subject, body) = EmailTemplates.PurchaseNotificationForAdmin(
                 order.OrderNumber,
@@ -207,11 +238,25 @@ public class OrderService
                 order.Customer.Email,
                 order.AmountMinor,
                 order.Currency);
-            await _email.SendAsync(_shop.AdminNotificationEmail, subject, body);
+            if (await TrySendPurchaseEmailAsync(order, _shop.AdminNotificationEmail, subject, body))
+                order.AdminNotificationPending = false;
+        }
+
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
+
+    private async Task<bool> TrySendPurchaseEmailAsync(Order order, string recipient, string subject, string body)
+    {
+        try
+        {
+            await _email.SendAsync(recipient, subject, body);
+            return true;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Adminu nije poslano obavještenje za narudžbu {OrderNumber}.", order.OrderNumber);
+            _logger.LogError(ex, "Nije poslan mail za narudžbu {OrderNumber}.", order.OrderNumber);
+            return false;
         }
     }
 }

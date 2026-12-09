@@ -28,7 +28,7 @@ public class GuideService
             .AsNoTracking()
             .Where(g => g.IsActive && g.Files.Any())
             .OrderBy(g => g.CreatedAt)
-            .Select(g => new GuideDto(g.Id, g.Title, g.ShortDescription, g.PriceMinor, g.Currency))
+            .Select(g => new GuideDto(g.Id, g.Title, g.ShortDescription, g.PriceMinor, g.Currency, g.IsPopular))
             .ToListAsync();
 
     public async Task<IReadOnlyList<AdminGuideDto>> GetAllGuidesAsync()
@@ -49,6 +49,7 @@ public class GuideService
             PriceMinor = dto.PriceMinor,
             Currency = "BAM",
             IsActive = dto.IsActive,
+            IsPopular = dto.IsPopular ?? false,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -68,6 +69,7 @@ public class GuideService
         guide.ShortDescription = dto.ShortDescription.Trim();
         guide.PriceMinor = dto.PriceMinor;
         guide.IsActive = dto.IsActive;
+        guide.IsPopular = dto.IsPopular ?? guide.IsPopular;
         guide.UpdatedAt = DateTime.UtcNow;
 
         await _db.SaveChangesAsync();
@@ -126,10 +128,12 @@ public class GuideService
             g.PriceMinor,
             g.Currency,
             g.IsActive,
+            g.IsPopular,
             g.CreatedAt,
             g.UpdatedAt,
             g.Files
                 .OrderByDescending(f => f.UploadedAt)
+                .ThenByDescending(f => f.Id)
                 .Select(f => new GuideFileInfoDto(f.Id, f.FileName, f.SizeBytes, f.Sha256, f.UploadedAt))
                 .FirstOrDefault()));
 }

@@ -44,12 +44,16 @@ public class DownloadService
             throw new GoneException("Iskorišten je maksimalan broj preuzimanja.");
         }
 
-        return await _db.GuideFiles
+        return await GetLatestGuideFileAsync(order.GuideId);
+    }
+
+    public async Task<DownloadFile> GetLatestGuideFileAsync(Guid guideId)
+        => await _db.GuideFiles
             .AsNoTracking()
-            .Where(f => f.GuideId == order.GuideId)
+            .Where(f => f.GuideId == guideId)
             .OrderByDescending(f => f.UploadedAt)
+            .ThenByDescending(f => f.Id)
             .Select(f => new DownloadFile(f.FileName, f.ContentType, f.Content))
             .FirstOrDefaultAsync()
             ?? throw new NotFoundException("Fajl vodiča nije pronađen.");
-    }
 }

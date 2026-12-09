@@ -18,7 +18,9 @@ Migrations/      EF migracije
 3. `dotnet run --launch-profile http` → Swagger na http://localhost:5080/swagger
 
 Migracije se primjenjuju i admin se kreira automatski pri pokretanju (ako ga nema).
-Ako `Smtp:Host` nije podešen, mailovi se samo ispisuju u log.
+U Development okruženju, ako `Smtp:Host` nije podešen, mailovi se ispisuju u log.
+
+Za testni server i produkciju u postavkama hostinga podesi `Cors__AllowedOrigins__0` na HTTPS adresu frontenda, `Shop__DownloadLinkBaseUrl` na adresu frontenda s putanjom `/preuzimanje` i `Shop__AdminNotificationEmail` na adresu za obavijesti. Frontend koristi `NEXT_PUBLIC_API_URL` postavljen prije builda. SMTP podatke podesi kroz `Smtp__Host`, `Smtp__Port`, `Smtp__Username`, `Smtp__Password` i `Smtp__FromEmail`. Za probu pošalji upit i napravi testnu kupovinu u razvojnom okruženju pa provjeri poruke kod SMTP pružatelja i u inboxu.
 
 Nova migracija: `dotnet ef migrations add ImeMigracije`
 
@@ -44,7 +46,7 @@ Admin (`Authorization: Bearer <token>`):
 | GET | `/api/admin/orders?status=Paid` | narudžbe (status opcionalan) |
 | GET/POST | `/api/admin/guides` | lista / novi vodič |
 | GET/PUT | `/api/admin/guides/{id}` | detalji / izmjena |
-| POST | `/api/admin/guides/{id}/file` | upload PDF-a (multipart, polje `file`) |
+| GET/POST | `/api/admin/guides/{id}/file` | preuzimanje najnovijeg PDF-a / upload (multipart, polje `file`) |
 
 Samo u Development okruženju: `POST /api/orders/{orderNumber}/dev-mark-paid` simulira uspješno plaćanje.
 
@@ -54,6 +56,6 @@ Novac je uvijek cijeli broj u feninzima (`2900` = 29,00 KM). Greške imaju oblik
 
 1. `POST /api/orders` → narudžba `Pending`.
 2. *(Monri, radi se zajedno)* preusmjeravanje na Monri; callback poziva `OrderService.MarkOrderAsPaidAsync(orderNumber)`.
-3. `MarkOrderAsPaidAsync` postavlja `Paid`, pravi token za preuzimanje (u bazi samo SHA-256 hash), šalje kupcu link i adminu obavještenje.
+3. `MarkOrderAsPaidAsync` postavlja `Paid` i čuva token za slanje istom izmjenom u bazi. Nakon što SMTP prihvati kupčev mail, u bazi ostaje hash za provjeru linka. Ako slanje ne uspije, aplikacija ponavlja slanje poruke pri pokretanju i svakih pet minuta.
 4. Link važi `Shop:DownloadLinkValidDays` dana, najviše `Shop:MaxDownloads` preuzimanja.
 5. Pending narudžbe starije od `Shop:PendingOrderExpiryMinutes` background job prebacuje u `Expired` (svakih 5 min).

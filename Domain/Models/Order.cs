@@ -35,8 +35,12 @@ public class Order
 
     public DateTime WithdrawalWaiverAcceptedAt { get; set; }
 
-    // SHA-256 hash tokena; pravi token postoji samo u mailu kupcu.
     public string? DownloadTokenHash { get; set; }
+
+    // Čuva se dok SMTP ne prihvati poruku za kupca.
+    public string? PendingDownloadToken { get; set; }
+
+    public bool AdminNotificationPending { get; set; }
 
     public DateTime? DownloadExpiresAt { get; set; }
 
