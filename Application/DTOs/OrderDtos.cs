@@ -10,13 +10,17 @@ public record OrderForCreationDto(
     [Required, StringLength(150, MinimumLength = 2)] string FullName,
     bool MarketingConsent,
     bool TermsAccepted,
-    bool WithdrawalWaiverAccepted);
+    bool WithdrawalWaiverAccepted,
+    MonriBillingDto? Billing = null,
+    int? ExpectedAmountMinor = null,
+    string? ExpectedCurrency = null);
 
 public record OrderCreatedDto(
     string OrderNumber,
     int AmountMinor,
     string Currency,
-    OrderStatus Status);
+    OrderStatus Status,
+    MonriFormDto? Payment = null);
 
 // Ono što kupac vidi nakon povratka sa plaćanja.
 public record OrderStatusDto(
@@ -24,7 +28,8 @@ public record OrderStatusDto(
     string GuideTitle,
     int AmountMinor,
     string Currency,
-    OrderStatus Status);
+    OrderStatus Status,
+    MonriMode? PaymentMode);
 
 public record AdminOrderDto(
     Guid Id,
@@ -39,4 +44,5 @@ public record AdminOrderDto(
     DateTime? PaidAt,
     int DownloadCount,
     int MaxDownloads,
-    DateTime? DownloadExpiresAt);
+    DateTime? DownloadExpiresAt,
+    string? MonriTransactionId);

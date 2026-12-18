@@ -39,10 +39,9 @@ public class AdminGuidesController : ControllerBase
     }
 
     [HttpGet("{id:guid}/file")]
-    public async Task<IActionResult> DownloadFile(Guid id)
+    public async Task<IActionResult> GetFile(Guid id, [FromServices] DownloadService downloads)
     {
-        var file = await _guides.GetActiveFileAsync(id);
-
+        var file = await downloads.GetLatestGuideFileAsync(id);
         Response.Headers.CacheControl = "no-store";
         return File(file.Content, file.ContentType, file.FileName);
     }

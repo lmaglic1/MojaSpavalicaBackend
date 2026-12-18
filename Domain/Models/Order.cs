@@ -2,7 +2,6 @@ namespace MojaSpavalica.Domain.Models;
 
 using MojaSpavalica.Domain.Enums;
 
-// Kolone za Monri (npr. ID transakcije) dodaju se kasnije posebnom migracijom.
 public class Order
 {
     public Guid Id { get; set; }
@@ -29,14 +28,22 @@ public class Order
 
     public DateTime? PaidAt { get; set; }
 
+    public MonriMode? MonriMode { get; set; }
+
+    public string? MonriTransactionId { get; set; }
+
     public DateTime TermsAcceptedAt { get; set; }
 
     public string TermsVersion { get; set; } = string.Empty;
 
     public DateTime WithdrawalWaiverAcceptedAt { get; set; }
 
-    // SHA-256 hash tokena; pravi token postoji samo u mailu kupcu.
     public string? DownloadTokenHash { get; set; }
+
+    // Čuva se dok SMTP ne prihvati poruku za kupca.
+    public string? PendingDownloadToken { get; set; }
+
+    public bool AdminNotificationPending { get; set; }
 
     public DateTime? DownloadExpiresAt { get; set; }
 

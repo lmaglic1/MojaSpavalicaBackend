@@ -15,6 +15,12 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Property(o => o.TermsVersion).HasMaxLength(20).IsRequired();
         builder.Property(o => o.DownloadTokenHash).HasMaxLength(64).IsFixedLength();
 
+        builder.Property(o => o.PendingDownloadToken).HasMaxLength(43);
+
+        builder.Property(o => o.MonriMode).HasMaxLength(10);
+        builder.Property(o => o.MonriTransactionId).HasMaxLength(20);
+
+        builder.HasIndex(o => new { o.MonriMode, o.MonriTransactionId }).IsUnique();
         builder.HasIndex(o => o.OrderNumber).IsUnique();
         builder.HasIndex(o => o.DownloadTokenHash).IsUnique();
         builder.HasIndex(o => new { o.Status, o.CreatedAt });

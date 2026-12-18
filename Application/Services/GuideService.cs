@@ -49,7 +49,7 @@ public class GuideService
             PriceMinor = dto.PriceMinor,
             Currency = "BAM",
             IsActive = dto.IsActive,
-            IsPopular = dto.IsPopular,
+            IsPopular = dto.IsPopular ?? false,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -69,7 +69,7 @@ public class GuideService
         guide.ShortDescription = dto.ShortDescription.Trim();
         guide.PriceMinor = dto.PriceMinor;
         guide.IsActive = dto.IsActive;
-        guide.IsPopular = dto.IsPopular;
+        guide.IsPopular = dto.IsPopular ?? guide.IsPopular;
         guide.UpdatedAt = DateTime.UtcNow;
 
         await _db.SaveChangesAsync();
@@ -143,6 +143,7 @@ public class GuideService
             g.UpdatedAt,
             g.Files
                 .OrderByDescending(f => f.UploadedAt)
+                .ThenByDescending(f => f.Id)
                 .Select(f => new GuideFileInfoDto(f.Id, f.FileName, f.SizeBytes, f.Sha256, f.UploadedAt))
                 .FirstOrDefault()));
 }

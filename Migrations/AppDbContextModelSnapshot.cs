@@ -174,6 +174,9 @@ namespace MojaSpavalica.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AdminNotificationPending")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("AmountMinor")
                         .HasColumnType("integer");
 
@@ -210,6 +213,14 @@ namespace MojaSpavalica.Migrations
                     b.Property<int>("MaxDownloads")
                         .HasColumnType("integer");
 
+                    b.Property<string>("MonriMode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("MonriTransactionId")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("OrderNumber")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -217,6 +228,10 @@ namespace MojaSpavalica.Migrations
 
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PendingDownloadToken")
+                        .HasMaxLength(43)
+                        .HasColumnType("character varying(43)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -244,6 +259,9 @@ namespace MojaSpavalica.Migrations
                     b.HasIndex("GuideId");
 
                     b.HasIndex("OrderNumber")
+                        .IsUnique();
+
+                    b.HasIndex("MonriMode", "MonriTransactionId")
                         .IsUnique();
 
                     b.HasIndex("Status", "CreatedAt");

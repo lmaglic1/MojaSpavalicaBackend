@@ -1,0 +1,16 @@
+**
+!MojaSpavalica.csproj
+!nuget.config
+!.editorconfig
+!Program.cs
+!appsettings.json
+!Application/
+!Application/**
+!Domain/
+!Domain/**
+!Infrastructure/
+!Infrastructure/**
+!Migrations/
+!Migrations/**
+!Presentation/
+!Presentation/**

@@ -2,7 +2,7 @@ namespace MojaSpavalica.Infrastructure.BackgroundJobs;
 
 using MojaSpavalica.Application.Services;
 
-// Svakih 5 minuta prebacuje stare Pending narudžbe u Expired.
+// Svakih 5 minuta obrađuje istek narudžbi i ponavlja slanje kupovnih mailova.
 public class PendingOrderExpiryJob : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
@@ -30,10 +30,12 @@ public class PendingOrderExpiryJob : BackgroundService
 
                 if (expired > 0)
                     _logger.LogInformation("Isteklo {Count} Pending narudžbi.", expired);
+
+                await orders.RetryPurchaseEmailsAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogError(ex, "Greška pri isteku Pending narudžbi.");
+                _logger.LogError(ex, "Greška pri obradi isteka narudžbi ili slanju kupovnih mailova.");
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));

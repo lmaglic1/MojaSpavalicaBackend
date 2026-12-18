@@ -23,6 +23,10 @@ public static class ServiceExtensions
     {
         services.Configure<JwtSettings>(configuration.GetSection(JwtSettings.Section));
         services.Configure<SmtpSettings>(configuration.GetSection(SmtpSettings.Section));
+        services.AddOptions<MonriSettings>()
+            .Bind(configuration.GetSection(MonriSettings.Section))
+            .Validate(settings => settings.HasValidConfiguration(), "Monri ključevi i HTTPS adresa frontenda su obavezni kad je plaćanje uključeno.")
+            .ValidateOnStart();
         services.Configure<ShopSettings>(configuration.GetSection(ShopSettings.Section));
         services.Configure<AdminSeedSettings>(configuration.GetSection(AdminSeedSettings.Section));
     }
@@ -37,6 +41,7 @@ public static class ServiceExtensions
         services.AddScoped<AuthService>();
         services.AddScoped<GuideService>();
         services.AddScoped<OrderService>();
+        services.AddScoped<MonriService>();
         services.AddScoped<DownloadService>();
         services.AddScoped<AdminService>();
         services.AddHostedService<PendingOrderExpiryJob>();

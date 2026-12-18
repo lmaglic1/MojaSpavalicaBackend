@@ -36,4 +36,4 @@ public record GuideForSaveDto(
     [Required, StringLength(1000, MinimumLength = 1)] string ShortDescription,
     [Range(1, 10_000_000)] int PriceMinor,
     bool IsActive,
-    bool IsPopular);
+    bool? IsPopular = null);

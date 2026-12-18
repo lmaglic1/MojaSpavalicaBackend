@@ -3,6 +3,7 @@ namespace MojaSpavalica.Presentation.Controllers;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MojaSpavalica.Application.DTOs;
+using MojaSpavalica.Application.Exceptions;
 using MojaSpavalica.Application.Services;
 using MojaSpavalica.Infrastructure.Extensions;
 
@@ -12,17 +13,22 @@ public class OrdersController : ControllerBase
 {
     private readonly OrderService _orders;
     private readonly IWebHostEnvironment _env;
+    private readonly MonriService _monri;
 
-    public OrdersController(OrderService orders, IWebHostEnvironment env)
+    public OrdersController(OrderService orders, IWebHostEnvironment env, MonriService monri)
     {
         _orders = orders;
         _env = env;
+        _monri = monri;
     }
 
     [HttpPost]
     [EnableRateLimiting(ServiceExtensions.PublicFormRateLimit)]
     public async Task<ActionResult<OrderCreatedDto>> CreateOrder([FromBody] OrderForCreationDto dto)
     {
+        if (!_monri.IsEnabled && !_env.IsDevelopment())
+            throw new ServiceUnavailableException("Online plaćanje trenutno nije dostupno.");
+
         var order = await _orders.CreateOrderAsync(dto);
         return CreatedAtAction(nameof(GetOrderStatus), new { orderNumber = order.OrderNumber }, order);
     }
@@ -31,12 +37,11 @@ public class OrdersController : ControllerBase
     public async Task<ActionResult<OrderStatusDto>> GetOrderStatus(string orderNumber)
         => Ok(await _orders.GetOrderStatusAsync(orderNumber));
 
-    // SAMO ZA RAZVOJ: simulira uspješno plaćanje dok Monri nije integrisan.
-    // U produkciji vraća 404. Obrisati kad Monri callback bude gotov.
+    // Lokalna simulacija je dostupna samo dok je Monri isključen.
     [HttpPost("{orderNumber}/dev-mark-paid")]
     public async Task<IActionResult> DevMarkPaid(string orderNumber)
     {
-        if (!_env.IsDevelopment())
+        if (!_env.IsDevelopment() || _monri.IsEnabled)
             return NotFound();
 
         await _orders.MarkOrderAsPaidAsync(orderNumber);
