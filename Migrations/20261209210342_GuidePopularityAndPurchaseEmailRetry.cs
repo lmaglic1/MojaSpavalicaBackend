@@ -23,13 +23,6 @@ namespace MojaSpavalica.Migrations
                 type: "character varying(43)",
                 maxLength: 43,
                 nullable: true);
-
-            migrationBuilder.AddColumn<bool>(
-                name: "IsPopular",
-                table: "Guides",
-                type: "boolean",
-                nullable: false,
-                defaultValue: false);
         }
 
         /// <inheritdoc />
@@ -42,10 +35,6 @@ namespace MojaSpavalica.Migrations
             migrationBuilder.DropColumn(
                 name: "PendingDownloadToken",
                 table: "Orders");
-
-            migrationBuilder.DropColumn(
-                name: "IsPopular",
-                table: "Guides");
         }
     }
 }
