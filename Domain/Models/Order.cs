@@ -2,7 +2,6 @@ namespace MojaSpavalica.Domain.Models;
 
 using MojaSpavalica.Domain.Enums;
 
-// Kolone za Monri (npr. ID transakcije) dodaju se kasnije posebnom migracijom.
 public class Order
 {
     public Guid Id { get; set; }
@@ -28,6 +27,10 @@ public class Order
     public DateTime CreatedAt { get; set; }
 
     public DateTime? PaidAt { get; set; }
+
+    public MonriMode? MonriMode { get; set; }
+
+    public string? MonriTransactionId { get; set; }
 
     public DateTime TermsAcceptedAt { get; set; }
 

@@ -213,6 +213,14 @@ namespace MojaSpavalica.Migrations
                     b.Property<int>("MaxDownloads")
                         .HasColumnType("integer");
 
+                    b.Property<string>("MonriMode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("MonriTransactionId")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("OrderNumber")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -251,6 +259,9 @@ namespace MojaSpavalica.Migrations
                     b.HasIndex("GuideId");
 
                     b.HasIndex("OrderNumber")
+                        .IsUnique();
+
+                    b.HasIndex("MonriMode", "MonriTransactionId")
                         .IsUnique();
 
                     b.HasIndex("Status", "CreatedAt");

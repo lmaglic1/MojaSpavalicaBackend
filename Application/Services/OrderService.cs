@@ -1,6 +1,7 @@
 namespace MojaSpavalica.Application.Services;
 
 using System.Buffers.Text;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -20,13 +21,15 @@ public class OrderService
     private readonly AppDbContext _db;
     private readonly IEmailSender _email;
     private readonly ShopSettings _shop;
+    private readonly MonriService _monri;
     private readonly ILogger<OrderService> _logger;
 
-    public OrderService(AppDbContext db, IEmailSender email, IOptions<ShopSettings> shop, ILogger<OrderService> logger)
+    public OrderService(AppDbContext db, IEmailSender email, IOptions<ShopSettings> shop, MonriService monri, ILogger<OrderService> logger)
     {
         _db = db;
         _email = email;
         _shop = shop.Value;
+        _monri = monri;
         _logger = logger;
     }
 
@@ -34,7 +37,6 @@ public class OrderService
         => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     // Korak 1 kupovine: kupac popuni formu, nastaje Pending narudžba.
-    // Nakon ovoga frontend šalje kupca na Monri (dodaje se zajedno kasnije).
     public async Task<OrderCreatedDto> CreateOrderAsync(OrderForCreationDto dto)
     {
         if (!dto.TermsAccepted)
@@ -83,19 +85,22 @@ public class OrderService
             TermsAcceptedAt = now,
             TermsVersion = _shop.TermsVersion,
             WithdrawalWaiverAcceptedAt = now,
+            MonriMode = _monri.IsEnabled ? _monri.Mode : null,
         };
+
+        var payment = _monri.IsEnabled ? _monri.CreateForm(order, dto) : null;
 
         _db.Orders.Add(order);
         await _db.SaveChangesAsync();
 
-        return new OrderCreatedDto(order.OrderNumber, order.AmountMinor, order.Currency, order.Status);
+        return new OrderCreatedDto(order.OrderNumber, order.AmountMinor, order.Currency, order.Status, payment);
     }
 
     public async Task<OrderStatusDto> GetOrderStatusAsync(string orderNumber)
         => await _db.Orders
             .AsNoTracking()
             .Where(o => o.OrderNumber == orderNumber)
-            .Select(o => new OrderStatusDto(o.OrderNumber, o.GuideTitleSnapshot, o.AmountMinor, o.Currency, o.Status))
+            .Select(o => new OrderStatusDto(o.OrderNumber, o.GuideTitleSnapshot, o.AmountMinor, o.Currency, o.Status, o.MonriMode))
             .SingleOrDefaultAsync()
             ?? throw new NotFoundException("Narudžba nije pronađena.");
 
@@ -121,37 +126,20 @@ public class OrderService
                 o.PaidAt,
                 o.DownloadCount,
                 o.MaxDownloads,
-                o.DownloadExpiresAt))
+                o.DownloadExpiresAt,
+                o.MonriTransactionId))
             .ToListAsync();
     }
 
-    // Korak 2 kupovine: plaćanje potvrđeno. Ovo će pozivati Monri callback.
-    // Prihvata i Expired, jer uplata može stići nakon isteka sata.
-    public async Task MarkOrderAsPaidAsync(string orderNumber)
+    public Task MarkOrderAsPaidAsync(string orderNumber)
+        => SetPaidAsync(orderNumber, _db.Orders.Where(o => o.MonriMode == null), null);
+
+    public Task ConfirmMonriPurchaseAsync(MonriCallbackDto payment, MonriMode mode)
     {
-        var now = DateTime.UtcNow;
-        var token = GenerateDownloadToken();
-        var hash = HashToken(token);
-        var expiresAt = now.AddDays(_shop.DownloadLinkValidDays);
-        var notifyAdmin = !string.IsNullOrWhiteSpace(_shop.AdminNotificationEmail);
-
-        var updated = await _db.Orders
-            .Where(o => o.OrderNumber == orderNumber
-                && (o.Status == OrderStatus.Pending || o.Status == OrderStatus.Expired))
-            .ExecuteUpdateAsync(update => update
-                .SetProperty(o => o.Status, OrderStatus.Paid)
-                .SetProperty(o => o.PaidAt, now)
-                .SetProperty(o => o.DownloadTokenHash, hash)
-                .SetProperty(o => o.PendingDownloadToken, token)
-                .SetProperty(o => o.DownloadExpiresAt, expiresAt)
-                .SetProperty(o => o.MaxDownloads, _shop.MaxDownloads)
-                .SetProperty(o => o.DownloadCount, 0)
-                .SetProperty(o => o.AdminNotificationPending, notifyAdmin));
-
-        if (updated == 0 && (await GetOrderStatusAsync(orderNumber)).Status == OrderStatus.Refunded)
-            throw new BadRequestException("Narudžba je refundirana.");
-
-        await SendPendingPurchaseEmailsAsync(orderNumber);
+        var transactionId = payment.Id.ToString(CultureInfo.InvariantCulture);
+        var matchingOrders = _db.Orders.Where(o => o.MonriMode == mode
+            && o.AmountMinor == payment.Amount && o.Currency == payment.Currency);
+        return SetPaidAsync(payment.OrderNumber, matchingOrders, transactionId);
     }
 
     public async Task RetryPurchaseEmailsAsync(CancellationToken cancellationToken)
@@ -186,6 +174,45 @@ public class OrderService
     {
         var suffix = RandomNumberGenerator.GetString(OrderNumberAlphabet, 6);
         return $"MS-{now:yyMMdd}-{suffix}";
+    }
+
+    // Uplata može stići i nakon isteka narudžbe.
+    private async Task SetPaidAsync(string orderNumber, IQueryable<Order> matchingOrders, string? transactionId)
+    {
+        var now = DateTime.UtcNow;
+        var token = GenerateDownloadToken();
+        var hash = HashToken(token);
+        var expiresAt = now.AddDays(_shop.DownloadLinkValidDays);
+        var notifyAdmin = !string.IsNullOrWhiteSpace(_shop.AdminNotificationEmail);
+
+        var orderQuery = matchingOrders.Where(o => o.OrderNumber == orderNumber);
+        var updated = await orderQuery
+            .Where(o => o.Status == OrderStatus.Pending || o.Status == OrderStatus.Expired)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(o => o.Status, OrderStatus.Paid)
+                .SetProperty(o => o.MonriTransactionId, transactionId)
+                .SetProperty(o => o.PaidAt, now)
+                .SetProperty(o => o.DownloadTokenHash, hash)
+                .SetProperty(o => o.PendingDownloadToken, token)
+                .SetProperty(o => o.DownloadExpiresAt, expiresAt)
+                .SetProperty(o => o.MaxDownloads, _shop.MaxDownloads)
+                .SetProperty(o => o.DownloadCount, 0)
+                .SetProperty(o => o.AdminNotificationPending, notifyAdmin));
+
+        if (updated == 0 && !await orderQuery.AnyAsync(o =>
+            o.Status == OrderStatus.Paid && o.MonriTransactionId == transactionId))
+        {
+            if (transactionId is null)
+            {
+                var order = await GetOrderStatusAsync(orderNumber);
+                if (order.Status == OrderStatus.Refunded)
+                    throw new BadRequestException("Narudžba je refundirana.");
+            }
+
+            throw new BadRequestException("Potvrda plaćanja ne odgovara narudžbi.");
+        }
+
+        await SendPendingPurchaseEmailsAsync(orderNumber);
     }
 
     private async Task SendPendingPurchaseEmailsAsync(string orderNumber)
